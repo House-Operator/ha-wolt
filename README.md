@@ -2,7 +2,7 @@
 
 # Wolt for Home Assistant
 
-A custom integration that tracks your [Wolt](https://wolt.com) orders in Home Assistant.
+An unofficial, community-made integration by [ogizhelev](https://github.com/ogizhelev) that tracks your [Wolt](https://wolt.com) orders in Home Assistant.
 It is read-only: it never places, changes or cancels an order.
 
 ## Entities

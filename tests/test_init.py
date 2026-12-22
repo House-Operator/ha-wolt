@@ -7,9 +7,11 @@ from unittest.mock import patch
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
+from custom_components.wolt.const import DOMAIN, MANUFACTURER
 from custom_components.wolt.diagnostics import async_get_config_entry_diagnostics
 
 from .conftest import DETAILS_URL, ORDERS_URL, REFRESH_URL, load_fixture, make_entry
@@ -42,6 +44,21 @@ async def test_idle_account(
     assert _state(hass, "sensor.wolt_test_estimated_arrival") == "unknown"
     assert not any(call[1].path.endswith("by_ids") for call in aioclient_mock.mock_calls)
     assert mock_entry.runtime_data.update_interval == timedelta(seconds=60)
+
+
+async def test_device_is_marked_unofficial(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+) -> None:
+    aioclient_mock.get(ORDERS_URL, json=load_fixture("orders_idle.json"))
+
+    await _setup(hass, mock_entry)
+
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, mock_entry.entry_id), mock_entry.entry_id
+    )
+    assert device is not None
+    assert device.manufacturer == MANUFACTURER
+    assert "not affiliated with Wolt" in device.model
 
 
 async def test_order_in_progress(

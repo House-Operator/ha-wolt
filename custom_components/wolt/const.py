@@ -6,6 +6,10 @@ from homeassistant.const import Platform
 
 DOMAIN = "wolt"
 
+# Shown on the device page. This is a community integration, not a Wolt product.
+MANUFACTURER = "ogizhelev"
+MODEL = "Unofficial integration, not affiliated with Wolt"
+
 CONF_REFRESH_TOKEN = "refresh_token"
 CONF_SCAN_INTERVAL = "scan_interval"
 
