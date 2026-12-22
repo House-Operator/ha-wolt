@@ -5,6 +5,9 @@
 An unofficial, community-made integration by [ogizhelev](https://github.com/ogizhelev) that tracks your [Wolt](https://wolt.com) orders in Home Assistant.
 It is read-only: it never places, changes or cancels an order.
 
+[![Open your Home Assistant instance and start setting up the Wolt integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=wolt)
+[![Open your Home Assistant instance and open this repository in the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=House-Operator&repository=ha-wolt&category=integration)
+
 ## Entities
 
 | Entity | Description |
@@ -26,29 +29,74 @@ Courier position and live tracking stages are not supported yet.
 
 ## Installation
 
-Via [HACS](https://hacs.xyz): add this repository as a custom repository of type
-*Integration*, install **Wolt**, and restart Home Assistant. Or copy
-`custom_components/wolt` into your Home Assistant `custom_components` folder.
+1. Add the repository to [HACS](https://hacs.xyz) as a custom repository of type
+   *Integration* (or use the second button above), install **Wolt**, and restart
+   Home Assistant. Without HACS, copy `custom_components/wolt` into your Home
+   Assistant `custom_components` folder.
+2. Use the first button above, or go to *Settings → Devices & services → Add
+   integration → Wolt*. The button only works once the integration is installed.
+
+Add the integration once per Wolt account.
 
 ## Authentication
 
 Wolt has no public API, so the integration uses the same session as the website. You
-paste the **refresh token** of a signed-in session once; the integration exchanges it
+paste the **refresh token** of a signed-in session once. The integration exchanges it
 for short-lived access tokens and stores the rotated refresh token itself.
 
-1. Sign in at <https://wolt.com> in a browser.
-2. Open the developer tools, then *Application* (Chrome) or *Storage* (Firefox), then
-   *Cookies* for `wolt.com`.
-3. Copy the value of the `__wrtoken` cookie.
-4. Add the **Wolt** integration in Home Assistant and paste it.
+1. Sign in at <https://wolt.com> in your browser.
+2. Open the developer console (F12, then *Console*) on any wolt.com page and run:
 
-Do not use the `converse-token:…` entries found in local storage. They belong to the
-support chat widget and cannot call the Wolt API.
+   ```js
+   (() => {
+     const WOLT_ORIGIN = "https://wolt.com";
+     const COOKIE_NAME = "__wrtoken";
 
-Signing out of wolt.com, or Wolt revoking the session, invalidates the token. Home
-Assistant then asks you to re-authenticate.
+     const readCookie = (name) => {
+       const prefix = `${name}=`;
+       const pair = document.cookie
+         .split(";")
+         .map((part) => part.trim())
+         .find((part) => part.startsWith(prefix));
+       return pair ? decodeURIComponent(pair.slice(prefix.length)) : null;
+     };
 
-Add the integration once per Wolt account.
+     // Wolt stores the token as a JSON string, so the cookie value is quoted.
+     const parseToken = (raw) => {
+       const token = JSON.parse(raw);
+       return typeof token === "string" && token && !/\s/.test(token) ? token : null;
+     };
+
+     if (location.origin !== WOLT_ORIGIN) {
+       console.log(`Open ${WOLT_ORIGIN} and sign in first.`);
+       return;
+     }
+
+     try {
+       const raw = readCookie(COOKIE_NAME);
+       const token = raw === null ? null : parseToken(raw);
+       console.log(token ?? "Refresh token not found. Sign in to Wolt and try again.");
+     } catch {
+       console.log("Unable to read the refresh token. Sign in to Wolt and try again.");
+     }
+   })();
+   ```
+
+3. Copy the printed token and paste it into the integration.
+
+Alternatively copy the `__wrtoken` cookie value by hand from the developer tools
+(*Application → Cookies → wolt.com*). Surrounding quotes are ignored.
+
+Treat the token like a password: anyone who has it can read your orders. Do not use
+the `converse-token:…` entries found in local storage. They belong to the support
+chat widget and cannot call the Wolt API.
+
+### Replacing the token
+
+If Wolt revokes the session (for example after you sign out of wolt.com), Home
+Assistant asks you to re-authenticate. You can also replace the token at any time:
+open the integration, choose *Configure*, and paste a new refresh token. It must
+belong to the same Wolt account.
 
 ## Development
 

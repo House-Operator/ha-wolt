@@ -22,3 +22,6 @@ MAX_SCAN_INTERVAL = 3600
 MIN_ACTIVE_POLL_INTERVAL = 10
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
+
+# Where users are told how to find their refresh token.
+DOCS_URL = "https://github.com/House-Operator/ha-wolt#authentication"

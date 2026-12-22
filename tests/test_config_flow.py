@@ -182,3 +182,83 @@ async def test_options_flow(hass: HomeAssistant, mock_entry: MockConfigEntry) ->
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert mock_entry.options == {"scan_interval": 120}
+
+
+async def _submit_options(hass: HomeAssistant, entry: MockConfigEntry, user_input: dict) -> dict:
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    return await hass.config_entries.options.async_configure(result["flow_id"], user_input)
+
+
+async def test_options_flow_replaces_token_and_reloads(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+) -> None:
+    mock_entry.add_to_hass(hass)
+    _mock_login(aioclient_mock)
+
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        result = await _submit_options(
+            hass, mock_entry, {"scan_interval": 60, "refresh_token": '"pasted-token"'}
+        )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_entry.data["refresh_token"] == "refresh-new"
+    assert mock_entry.data["access_token"] == "access-new"
+    assert aioclient_mock.mock_calls[0][2]["refresh_token"] == "pasted-token"
+    reload.assert_called_once_with(mock_entry.entry_id)
+
+
+async def test_options_flow_leaves_reload_to_listener_when_options_change(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+) -> None:
+    mock_entry.add_to_hass(hass)
+    _mock_login(aioclient_mock)
+
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        await _submit_options(hass, mock_entry, {"scan_interval": 90, "refresh_token": "pasted"})
+
+    assert mock_entry.data["refresh_token"] == "refresh-new"
+    reload.assert_not_called()
+
+
+async def test_options_flow_without_token_keeps_credentials(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+) -> None:
+    mock_entry.add_to_hass(hass)
+
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        await _submit_options(hass, mock_entry, {"scan_interval": 60})
+
+    assert mock_entry.data["refresh_token"] == "refresh-old"
+    assert aioclient_mock.call_count == 0
+    reload.assert_not_called()
+
+
+@pytest.mark.parametrize(("status", "error"), [(401, "invalid_auth"), (503, "cannot_connect")])
+async def test_options_flow_token_errors(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    mock_entry: MockConfigEntry,
+    status: int,
+    error: str,
+) -> None:
+    mock_entry.add_to_hass(hass)
+    aioclient_mock.post(REFRESH_URL, status=status)
+
+    result = await _submit_options(hass, mock_entry, {"scan_interval": 60, "refresh_token": "bad"})
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": error}
+    assert mock_entry.data["refresh_token"] == "refresh-old"
+
+
+async def test_options_flow_rejects_other_account(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+) -> None:
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(mock_entry, unique_id="another-account")
+    _mock_login(aioclient_mock)
+
+    result = await _submit_options(hass, mock_entry, {"scan_interval": 60, "refresh_token": "t"})
+
+    assert result["errors"] == {"base": "wrong_account"}
+    assert mock_entry.data["refresh_token"] == "refresh-old"
