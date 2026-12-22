@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Wolt",
-        "description": "Paste the refresh token of your Wolt session. In your browser's developer tools, open Application → Cookies → https://wolt.com and copy the value of `__wrtoken` (without quotes).",
+        "description": "Paste the refresh token of your Wolt session. In your browser's developer tools, open Application → Cookies → wolt.com and copy the value of `__wrtoken` (without quotes).",
         "data": {
           "name": "Account name (optional)",
           "refresh_token": "Refresh token",
