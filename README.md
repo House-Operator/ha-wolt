@@ -1,3 +1,5 @@
+<img src="custom_components/wolt/brand/icon.png" alt="Wolt" width="96" align="right">
+
 # Wolt for Home Assistant
 
 A custom integration that tracks your [Wolt](https://wolt.com) orders in Home Assistant.
@@ -61,5 +63,5 @@ dependency apart from its use of `aiohttp`.
 
 ## Disclaimer
 
-Not affiliated with or endorsed by Wolt. The endpoints used are undocumented and may
+Not affiliated with or endorsed by Wolt. The Wolt name and logo belong to Wolt Enterprises Oy and are used here only to identify the service this integration works with. The endpoints used are undocumented and may
 change without notice.
