@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Wolt",
-        "description": "Paste the refresh token of your Wolt session. In your browser's developer tools, open Application → Cookies → wolt.com and copy the value of `__wrtoken` (without quotes).",
+        "description": "Paste the refresh token of your Wolt session. See the [instructions]({docs_url}) for how to get it.",
         "data": {
           "name": "Account name (optional)",
           "refresh_token": "Refresh token",
@@ -12,7 +12,7 @@
       },
       "reauth_confirm": {
         "title": "Re-authenticate Wolt",
-        "description": "Wolt rejected the stored credentials. Paste a new refresh token from the same account.",
+        "description": "Wolt rejected the stored credentials. Paste a new refresh token from the same account. See the [instructions]({docs_url}).",
         "data": {
           "refresh_token": "Refresh token"
         }
@@ -20,6 +20,7 @@
     },
     "error": {
       "invalid_auth": "Wolt rejected this refresh token.",
+      "wrong_account": "This token belongs to a different Wolt account.",
       "cannot_connect": "Failed to connect to Wolt."
     },
     "abort": {
@@ -32,10 +33,17 @@
     "step": {
       "init": {
         "title": "Wolt options",
+        "description": "Leave the refresh token empty to keep the current one. To replace it, paste a new token from the same account. See the [instructions]({docs_url}).",
         "data": {
-          "scan_interval": "Update interval while no order is active (seconds)"
+          "scan_interval": "Update interval while no order is active (seconds)",
+          "refresh_token": "New refresh token (optional)"
         }
       }
+    },
+    "error": {
+      "invalid_auth": "Wolt rejected this refresh token.",
+      "cannot_connect": "Failed to connect to Wolt.",
+      "wrong_account": "This token belongs to a different Wolt account."
     }
   },
   "entity": {

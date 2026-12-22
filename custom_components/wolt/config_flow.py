@@ -25,6 +25,7 @@ from .const import (
     CONF_REFRESH_TOKEN,
     CONF_SCAN_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
+    DOCS_URL,
     DOMAIN,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
@@ -49,9 +50,14 @@ async def _async_validate(hass: HomeAssistant, pasted: str) -> tuple[Tokens, Pro
     """Exchange a pasted refresh token and fetch the account it belongs to."""
     session = async_get_clientsession(hass)
     auth = WoltAuth(session)
-    tokens = await auth.async_refresh(pasted.strip())
+    tokens = await auth.async_refresh(_clean_token(pasted))
     profile = await WoltClient(session, TokenManager(auth, tokens)).async_get_profile()
     return tokens, profile
+
+
+def _clean_token(pasted: str) -> str:
+    """Drop whitespace and the quotes browsers show around cookie values."""
+    return pasted.strip().strip("\"'").strip()
 
 
 def _error_code(err: WoltError) -> str:
@@ -106,6 +112,7 @@ class WoltConfigFlow(ConfigFlow, domain=DOMAIN):
                     ): _SCAN_INTERVAL_SELECTOR,
                 }
             ),
+            description_placeholders={"docs_url": DOCS_URL},
             errors=errors,
         )
 
@@ -133,24 +140,54 @@ class WoltConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=vol.Schema({vol.Required(CONF_REFRESH_TOKEN): _REFRESH_TOKEN_SELECTOR}),
+            description_placeholders={"docs_url": DOCS_URL},
             errors=errors,
         )
 
 
 class WoltOptionsFlow(OptionsFlow):
-    """Handle Wolt options."""
+    """Handle Wolt options: polling interval and replacing the refresh token."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Manage the polling interval used while no order is in progress."""
+        """Change the polling interval, and optionally paste a new refresh token."""
+        errors: dict[str, str] = {}
+        entry = self.config_entry
         if user_input is not None:
-            return self.async_create_entry(
-                data={CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])}
-            )
+            options = {CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])}
+            pasted = user_input.get(CONF_REFRESH_TOKEN)
+            if pasted:
+                errors = await self._async_replace_tokens(pasted, reload=options == entry.options)
+            if not errors:
+                return self.async_create_entry(data=options)
 
-        current = self.config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        current = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
-                {vol.Required(CONF_SCAN_INTERVAL, default=current): _SCAN_INTERVAL_SELECTOR}
+                {
+                    vol.Required(CONF_SCAN_INTERVAL, default=current): _SCAN_INTERVAL_SELECTOR,
+                    vol.Optional(CONF_REFRESH_TOKEN): _REFRESH_TOKEN_SELECTOR,
+                }
             ),
+            description_placeholders={"docs_url": DOCS_URL},
+            errors=errors,
         )
+
+    async def _async_replace_tokens(self, pasted: str, *, reload: bool) -> dict[str, str]:
+        """Store tokens from a pasted refresh token; return form errors, if any.
+
+        Changed options reload the entry through the update listener. Only when
+        they did not change must the reload be requested here.
+        """
+        entry = self.config_entry
+        try:
+            tokens, profile = await _async_validate(self.hass, pasted)
+        except WoltError as err:
+            return {"base": _error_code(err)}
+        if profile.user_id != entry.unique_id:
+            return {"base": "wrong_account"}
+
+        self.hass.config_entries.async_update_entry(entry, data={**entry.data, **tokens.as_dict()})
+        if reload:
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return {}
