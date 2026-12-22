@@ -1,0 +1,12 @@
+{
+  "domain": "wolt",
+  "name": "Wolt",
+  "codeowners": ["@ogizhelev"],
+  "config_flow": true,
+  "documentation": "https://github.com/ogizhelev/ha-wolt",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/ogizhelev/ha-wolt/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

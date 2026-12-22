@@ -1,0 +1,15 @@
+{
+  "expires_in_seconds": 10,
+  "group_orders": [],
+  "order_details": [
+    {
+      "order_id": "6a0000000000000000000001",
+      "status": "ready",
+      "venue_name": "Test Venue",
+      "delivery_method": "homedelivery",
+      "delivery_eta": {"$date": 1797960000000},
+      "latest_arrival_time": {"$date": 1797960600000},
+      "delivery_distance": 761
+    }
+  ]
+}

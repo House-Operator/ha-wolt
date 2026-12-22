@@ -1,0 +1,63 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Wolt",
+        "description": "Paste the refresh token of your Wolt session. In your browser's developer tools, open Application → Cookies → https://wolt.com and copy the value of `__wrtoken` (without quotes).",
+        "data": {
+          "name": "Account name (optional)",
+          "refresh_token": "Refresh token",
+          "scan_interval": "Update interval (seconds)"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate Wolt",
+        "description": "Wolt rejected the stored credentials. Paste a new refresh token from the same account.",
+        "data": {
+          "refresh_token": "Refresh token"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Wolt rejected this refresh token.",
+      "cannot_connect": "Failed to connect to Wolt."
+    },
+    "abort": {
+      "already_configured": "This Wolt account is already configured.",
+      "wrong_account": "The token belongs to a different Wolt account.",
+      "reauth_successful": "Re-authentication was successful."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Wolt options",
+        "data": {
+          "scan_interval": "Update interval while no order is active (seconds)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "has_active_order": { "name": "Active order" }
+    },
+    "sensor": {
+      "order_status": {
+        "name": "Latest order status",
+        "state": {
+          "in_progress": "In progress",
+          "delivered": "Delivered",
+          "rejected": "Rejected",
+          "scheduled": "Scheduled"
+        }
+      },
+      "active_orders": { "name": "Active orders" },
+      "venue": { "name": "Venue" },
+      "eta": { "name": "Estimated arrival" },
+      "latest_arrival": { "name": "Latest arrival" },
+      "delivery_distance": { "name": "Delivery distance" },
+      "delivery_stage": { "name": "Delivery stage" }
+    }
+  }
+}

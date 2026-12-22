@@ -1,0 +1,147 @@
+"""Tests for the API client."""
+
+from __future__ import annotations
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from pytest_homeassistant_custom_component.test_util.aiohttp import (
+    AiohttpClientMocker,
+    AiohttpClientMockResponse,
+)
+from yarl import URL
+
+from custom_components.wolt.api import (
+    OrderStatus,
+    TokenManager,
+    Tokens,
+    WoltApiError,
+    WoltAuth,
+    WoltAuthError,
+    WoltClient,
+    WoltConnectionError,
+    WoltParseError,
+    WoltRateLimitedError,
+)
+
+from .conftest import (
+    DETAILS_URL,
+    ORDERS_URL,
+    PROFILE_URL,
+    REFRESH_URL,
+    load_fixture,
+)
+
+
+@pytest.fixture
+async def client(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> WoltClient:
+    # Depends on aioclient_mock so the mock is installed before the session is created.
+    session = async_get_clientsession(hass)
+    # Far-future expiry so the manager does not refresh unless a test asks it to.
+    tokens = Tokens("access-old", "refresh-old", expires_at=4_000_000_000)
+    return WoltClient(session, TokenManager(WoltAuth(session), tokens))
+
+
+async def test_get_profile(client: WoltClient, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(PROFILE_URL, json=load_fixture("profile.json"))
+
+    profile = await client.async_get_profile()
+
+    assert profile.user_id == "5f0000000000000000000001"
+    headers = aioclient_mock.mock_calls[0][3]
+    assert headers["Authorization"] == "Bearer access-old"
+    assert headers["platform"] == "Web"
+    assert headers["w-wolt-session-id"]
+
+
+async def test_get_orders(client: WoltClient, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(ORDERS_URL, json=load_fixture("orders_in_progress.json"))
+
+    orders = await client.async_get_orders()
+
+    assert [o.status for o in orders] == [OrderStatus.IN_PROGRESS, OrderStatus.DELIVERED]
+
+
+async def test_get_orders_rejects_unexpected_body(
+    client: WoltClient, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(ORDERS_URL, json={"not_orders": []})
+    with pytest.raises(WoltParseError):
+        await client.async_get_orders()
+
+
+async def test_get_order_details(client: WoltClient, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(DETAILS_URL, json=load_fixture("order_details.json"))
+
+    details = await client.async_get_order_details("6a0000000000000000000001")
+
+    assert details.status == "ready"
+    assert details.poll_after_seconds == 10
+    assert aioclient_mock.mock_calls[0][1].query == {"purchases": "6a0000000000000000000001"}
+
+
+async def test_get_order_details_empty(
+    client: WoltClient, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(DETAILS_URL, json={"order_details": []})
+    with pytest.raises(WoltParseError):
+        await client.async_get_order_details("x")
+
+
+async def test_unauthorized_refreshes_token_and_retries(
+    client: WoltClient, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.post(REFRESH_URL, json=load_fixture("token_response.json"))
+    responses = iter(
+        [
+            AiohttpClientMockResponse("GET", URL(PROFILE_URL), status=401),
+            AiohttpClientMockResponse("GET", URL(PROFILE_URL), json=load_fixture("profile.json")),
+        ]
+    )
+
+    async def next_response(method: str, url: URL, data: object) -> AiohttpClientMockResponse:
+        return next(responses)
+
+    aioclient_mock.get(PROFILE_URL, side_effect=next_response)
+
+    profile = await client.async_get_profile()
+
+    assert profile.user_id
+    sent = [call[3].get("Authorization") for call in aioclient_mock.mock_calls if call[0] == "GET"]
+    assert sent == ["Bearer access-old", "Bearer access-new"]
+
+
+async def test_second_unauthorized_raises(
+    client: WoltClient, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.post(REFRESH_URL, json=load_fixture("token_response.json"))
+    aioclient_mock.get(PROFILE_URL, status=401)
+
+    with pytest.raises(WoltAuthError):
+        await client.async_get_profile()
+
+
+async def test_rate_limit(client: WoltClient, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(ORDERS_URL, status=429, headers={"Retry-After": "30"})
+    with pytest.raises(WoltRateLimitedError) as err:
+        await client.async_get_orders()
+    assert err.value.retry_after == 30
+
+
+async def test_server_error(client: WoltClient, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(ORDERS_URL, status=500)
+    with pytest.raises(WoltApiError) as err:
+        await client.async_get_orders()
+    assert err.value.status == 500
+
+
+async def test_connection_error(client: WoltClient, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(ORDERS_URL, exc=TimeoutError)
+    with pytest.raises(WoltConnectionError):
+        await client.async_get_orders()
+
+
+async def test_invalid_json(client: WoltClient, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(ORDERS_URL, text="<html>not json</html>")
+    with pytest.raises(WoltParseError):
+        await client.async_get_orders()
