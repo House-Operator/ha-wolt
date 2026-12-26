@@ -1,4 +1,5 @@
 pytest-homeassistant-custom-component
+pytest-cov
 ruff
 # Pins required by the Home Assistant Bluetooth component, which the test
 # harness loads. Keep in sync with homeassistant/components/bluetooth/manifest.json.
