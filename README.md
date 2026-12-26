@@ -98,6 +98,25 @@ Assistant asks you to re-authenticate. You can also replace the token at any tim
 open the integration, choose *Configure*, and paste a new refresh token. It must
 belong to the same Wolt account.
 
+## Releases
+
+Releases are automatic. Every change merges as a squash commit whose subject is
+the pull request title, and the title decides the version:
+
+| PR title | Release |
+|---|---|
+| `feat: ...` | minor (`0.1.0` to `0.2.0`) |
+| `fix:`, `perf:`, `revert:`, `security:`, `deps(security):` | patch |
+| `feat!: ...` or `fix(scope)!: ...` (breaking) | major (minor while below 1.0) |
+| `ci:`, `chore:`, `docs:`, `test:`, `build:`, `refactor:`, `style:`, `deps:` | none |
+
+After a merge, the *Auto release* workflow tags the new version, writes
+release notes from the merged PR titles and attaches `wolt.zip`, which is what
+HACS installs. The version of record is the git tag; `manifest.json` in the
+repository is not edited, the zip carries the released version. To see what
+would be released without publishing, run the workflow manually with
+*dry run*. A *PR title* check reports titles that are not in this form.
+
 ## Development
 
 ```
