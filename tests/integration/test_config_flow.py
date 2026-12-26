@@ -7,13 +7,13 @@ from unittest.mock import patch
 import pytest
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.wolt.const import DOMAIN
 
-from .conftest import PROFILE_URL, REFRESH_URL, load_fixture
+from ..conftest import PROFILE_URL, REFRESH_URL, load_fixture
 
 USER_INPUT = {"refresh_token": " pasted-token ", "scan_interval": 45}
 
@@ -262,3 +262,110 @@ async def test_options_flow_rejects_other_account(
 
     assert result["errors"] == {"base": "wrong_account"}
     assert mock_entry.data["refresh_token"] == "refresh-old"
+
+
+@pytest.mark.parametrize("email", [None, ""])
+async def test_user_flow_title_without_email(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, email: str | None
+) -> None:
+    profile = load_fixture("profile.json")
+    profile["user"]["email"] = email
+    aioclient_mock.post(REFRESH_URL, json=load_fixture("token_response.json"))
+    aioclient_mock.get(PROFILE_URL, json=profile)
+
+    result = await hass.config_entries.flow.async_configure(await _start(hass), USER_INPUT)
+
+    assert result["title"] == "Wolt"
+
+
+@pytest.mark.parametrize(
+    ("pasted", "sent"),
+    [
+        ('"quoted"', "quoted"),
+        ("'single'", "single"),
+        ("  spaced  ", "spaced"),
+        (' "both" ', "both"),
+    ],
+)
+async def test_user_flow_cleans_the_pasted_token(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, pasted: str, sent: str
+) -> None:
+    _mock_login(aioclient_mock)
+
+    await hass.config_entries.flow.async_configure(
+        await _start(hass), {"refresh_token": pasted, "scan_interval": 60}
+    )
+
+    assert aioclient_mock.mock_calls[0][2]["refresh_token"] == sent
+
+
+async def test_user_flow_profile_failure_is_reported(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.post(REFRESH_URL, json=load_fixture("token_response.json"))
+    aioclient_mock.get(PROFILE_URL, status=500)
+
+    result = await hass.config_entries.flow.async_configure(await _start(hass), USER_INPUT)
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_user_flow_unreadable_profile_is_reported(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.post(REFRESH_URL, json=load_fixture("token_response.json"))
+    aioclient_mock.get(PROFILE_URL, json={"user": {}})
+
+    result = await hass.config_entries.flow.async_configure(await _start(hass), USER_INPUT)
+
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_user_flow_form_offers_name_token_and_interval(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    assert result["step_id"] == "user"
+    assert set(result["data_schema"].schema) == {"name", "refresh_token", "scan_interval"}
+    assert result["description_placeholders"]["docs_url"].startswith("https://github.com/")
+
+
+async def test_reauth_connection_error(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+) -> None:
+    mock_entry.add_to_hass(hass)
+    aioclient_mock.post(REFRESH_URL, exc=TimeoutError)
+
+    result = await mock_entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"refresh_token": "t"}
+    )
+
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_options_flow_form_defaults_to_current_interval(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    mock_entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+
+    schema = result["data_schema"].schema
+    interval = next(key for key in schema if key == "scan_interval")
+    assert interval.default() == 60
+
+
+@pytest.mark.parametrize("interval", [5, 7200])
+async def test_scan_interval_outside_limits_is_rejected(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, interval: int
+) -> None:
+    _mock_login(aioclient_mock)
+    flow_id = await _start(hass)
+
+    with pytest.raises(InvalidData):
+        await hass.config_entries.flow.async_configure(
+            flow_id, {"refresh_token": "t", "scan_interval": interval}
+        )

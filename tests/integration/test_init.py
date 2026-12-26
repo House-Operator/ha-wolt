@@ -14,7 +14,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 from custom_components.wolt.const import DOMAIN, MANUFACTURER
 from custom_components.wolt.diagnostics import async_get_config_entry_diagnostics
 
-from .conftest import DETAILS_URL, ORDERS_URL, REFRESH_URL, load_fixture, make_entry
+from ..conftest import DETAILS_URL, ORDERS_URL, REFRESH_URL, load_fixture, make_entry
 
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -159,3 +159,102 @@ async def test_diagnostics_hide_credentials(
         assert secret not in text
     assert diagnostics["orders"][0] == {"status": "in_progress", "item_count": 3}
     assert diagnostics["active_details"]["stage"] == "ready"
+
+
+async def test_token_rotation_after_setup_does_not_reload(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+) -> None:
+    aioclient_mock.get(ORDERS_URL, json=load_fixture("orders_idle.json"))
+    await _setup(hass, mock_entry)
+
+    with patch.object(hass.config_entries, "async_reload") as reload:
+        hass.config_entries.async_update_entry(
+            mock_entry, data={**mock_entry.data, "access_token": "rotated"}
+        )
+        await hass.async_block_till_done()
+
+    reload.assert_not_called()
+
+
+async def test_setup_after_options_change_uses_new_interval(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+) -> None:
+    aioclient_mock.get(ORDERS_URL, json=load_fixture("orders_idle.json"))
+    await _setup(hass, mock_entry)
+
+    hass.config_entries.async_update_entry(mock_entry, options={"scan_interval": 120})
+    await hass.async_block_till_done()
+
+    assert mock_entry.state is ConfigEntryState.LOADED
+    assert mock_entry.runtime_data.update_interval == timedelta(seconds=120)
+
+
+async def test_missing_scan_interval_option_uses_default(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+) -> None:
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(mock_entry, options={})
+    aioclient_mock.get(ORDERS_URL, json=load_fixture("orders_idle.json"))
+
+    await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert mock_entry.runtime_data.update_interval == timedelta(seconds=60)
+
+
+async def test_unload_removes_the_update_listener_and_marks_entities_unavailable(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+) -> None:
+    aioclient_mock.get(ORDERS_URL, json=load_fixture("orders_idle.json"))
+    await _setup(hass, mock_entry)
+
+    await hass.config_entries.async_unload(mock_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert _state(hass, "sensor.wolt_test_venue") == "unavailable"
+    with patch.object(hass.config_entries, "async_reload") as reload:
+        hass.config_entries.async_update_entry(mock_entry, options={"scan_interval": 300})
+        await hass.async_block_till_done()
+    reload.assert_not_called()
+
+
+async def test_remove_entry_cleans_registries(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+) -> None:
+    aioclient_mock.get(ORDERS_URL, json=load_fixture("orders_idle.json"))
+    await _setup(hass, mock_entry)
+
+    await hass.config_entries.async_remove(mock_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.wolt_test_venue") is None
+    registry = dr.async_get(hass)
+    assert dr.async_entries_for_config_entry(registry, mock_entry.entry_id) == []
+
+
+async def test_diagnostics_for_an_idle_account(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+) -> None:
+    aioclient_mock.get(ORDERS_URL, json=load_fixture("orders_idle.json"))
+    await _setup(hass, mock_entry)
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, mock_entry)
+
+    assert diagnostics["active_details"] is None
+    assert diagnostics["orders"] == [{"status": "delivered", "item_count": 1}]
+    assert diagnostics["entry"]["data"]["access_token"] == "**REDACTED**"
+    assert diagnostics["entry"]["data"]["refresh_token"] == "**REDACTED**"
+    assert diagnostics["entry"]["options"] == {"scan_interval": 60}
+
+
+async def test_diagnostics_never_leak_venue_names(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+) -> None:
+    aioclient_mock.get(ORDERS_URL, json=load_fixture("orders_in_progress.json"))
+    aioclient_mock.get(DETAILS_URL, json=load_fixture("order_details.json"))
+    await _setup(hass, mock_entry)
+
+    text = str(await async_get_config_entry_diagnostics(hass, mock_entry))
+
+    for private in ("Test Venue", "Old Venue", "6a0000000000000000000001"):
+        assert private not in text
