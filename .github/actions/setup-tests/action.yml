@@ -1,0 +1,35 @@
+name: Set up the test environment
+description: >
+  Python plus the test tooling and the Bluetooth libraries Home Assistant's test
+  harness needs. `pinned` installs requirements_test.txt exactly; `latest` and
+  `beta` install the newest published Home Assistant test harness instead, to
+  see upcoming breakage early.
+
+inputs:
+  channel:
+    description: pinned | latest | beta
+    default: pinned
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14"
+        cache: ${{ inputs.channel == 'pinned' && 'pip' || '' }}
+        cache-dependency-path: requirements_test.txt
+    - name: Install the test tooling
+      shell: bash
+      env:
+        CHANNEL: ${{ inputs.channel }}
+      run: |
+        set -euo pipefail
+        case "$CHANNEL" in
+          pinned) pip install -r requirements_test.txt ;;
+          latest) pip install --upgrade pytest-homeassistant-custom-component pytest-cov ruff pyright ;;
+          beta) pip install --upgrade --pre pytest-homeassistant-custom-component pytest-cov ruff pyright ;;
+          *) echo "::error::unknown channel $CHANNEL"; exit 1 ;;
+        esac
+        python .github/scripts/ha_bluetooth_requirements.py > "$RUNNER_TEMP/ha-bluetooth.txt"
+        pip install -r "$RUNNER_TEMP/ha-bluetooth.txt"
+        pip list 2>/dev/null | grep -iE '^(homeassistant|pytest-homeassistant-custom-component|ruff|pyright) '

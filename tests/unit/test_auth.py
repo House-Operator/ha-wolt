@@ -19,7 +19,7 @@ from custom_components.wolt.api import (
     WoltParseError,
 )
 
-from .conftest import REFRESH_URL, load_fixture
+from ..conftest import REFRESH_URL, load_fixture
 
 NOW = 1_000_000.0
 
@@ -149,3 +149,91 @@ async def test_manager_refreshes_when_rejected_token_is_current() -> None:
     await manager.async_refresh(stale_access_token="access-old")
     assert auth.used == ["refresh-old"]
     assert manager.tokens.access_token == "access-1"
+
+
+def test_tokens_round_trip_through_storage() -> None:
+    tokens = Tokens("a", "r", 123.5)
+    assert Tokens.from_mapping(tokens.as_dict()) == tokens
+
+
+def test_tokens_from_mapping_requires_all_keys() -> None:
+    with pytest.raises(KeyError):
+        Tokens.from_mapping({"access_token": "a", "refresh_token": "r"})
+
+
+@pytest.mark.parametrize(
+    ("expires_at", "expected"),
+    [(NOW + 61, False), (NOW + 60, True), (NOW + 59, True), (NOW - 1, True)],
+)
+def test_expires_within_margin_is_inclusive(expires_at: float, expected: bool) -> None:
+    assert Tokens("a", "r", expires_at).expires_within(60, NOW) is expected
+
+
+@pytest.mark.parametrize("status", [429, 500, 502])
+async def test_refresh_throttling_and_server_errors_are_not_rejections(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, status: int
+) -> None:
+    aioclient_mock.post(REFRESH_URL, status=status)
+    with pytest.raises(WoltApiError) as err:
+        await WoltAuth(async_get_clientsession(hass)).async_refresh("x")
+    assert not isinstance(err.value, WoltAuthError)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"access_token": "a"},  # no expiry
+        {"expires_in": 60},  # no access token
+        {"access_token": "a", "expires_in": "soon"},
+        {"access_token": "a", "expires_in": None},
+    ],
+)
+async def test_refresh_malformed_token_response(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, body: dict[str, object]
+) -> None:
+    aioclient_mock.post(REFRESH_URL, json=body)
+    with pytest.raises(WoltParseError):
+        await WoltAuth(async_get_clientsession(hass)).async_refresh("x")
+
+
+async def test_refresh_blank_refresh_token_keeps_old_one(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.post(
+        REFRESH_URL, json={"access_token": "a", "refresh_token": "", "expires_in": 60}
+    )
+    tokens = await WoltAuth(async_get_clientsession(hass)).async_refresh("keep-me")
+    assert tokens.refresh_token == "keep-me"
+
+
+async def test_manager_works_without_a_store() -> None:
+    manager, auth = _manager(expires_at=NOW - 5, store=None)
+    assert await manager.async_get_access_token() == "access-1"
+    assert manager.tokens.refresh_token == "refresh-1"
+    assert auth.used == ["refresh-old"]
+
+
+async def test_manager_failed_refresh_keeps_tokens_and_saves_nothing() -> None:
+    store = _MemoryStore()
+    manager, auth = _manager(expires_at=NOW - 5, store=store)
+
+    async def boom(refresh_token: str) -> Tokens:
+        raise WoltAuthError("revoked")
+
+    auth.async_refresh = boom  # type: ignore[method-assign]
+
+    with pytest.raises(WoltAuthError):
+        await manager.async_get_access_token()
+
+    assert manager.tokens.access_token == "access-old"
+    assert store.saved == []
+    # The lock must have been released so later callers are not stuck.
+    with pytest.raises(WoltAuthError):
+        await manager.async_get_access_token()
+
+
+async def test_manager_chains_refresh_tokens() -> None:
+    manager, auth = _manager(expires_at=NOW - 5)
+    await manager.async_get_access_token()
+    await manager.async_refresh(stale_access_token="access-1")
+    assert auth.used == ["refresh-old", "refresh-1"]

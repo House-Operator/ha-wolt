@@ -101,10 +101,26 @@ belong to the same Wolt account.
 ## Development
 
 ```
-python -m venv .venv && .venv/bin/pip install -r requirements_test.txt
-.venv/bin/pytest
-.venv/bin/ruff check . && .venv/bin/ruff format --check .
+python3.14 -m venv .venv && . .venv/bin/activate
+pip install -r requirements_test.txt
+python .github/scripts/ha_bluetooth_requirements.py | pip install -r /dev/stdin
+pytest                    # whole ladder, fails below 90% line + branch coverage
+pytest -m unit            # also: -m integration, -m e2e
+ruff check . && ruff format --check . && pyright
 ```
+
+The test ladder:
+
+| Layer | Directory | What it covers |
+|---|---|---|
+| unit | `tests/unit` | API client, token handling, models, manifest and translation consistency |
+| integration | `tests/integration` | config, re-auth and options flows, coordinator, entities and diagnostics inside a real Home Assistant |
+| e2e | `tests/e2e` | whole user journeys (onboarding, a live delivery, token rotation, outage, revoked session, reload, removal) against a stateful fake of Wolt |
+
+CI runs each layer as its own job, combines their coverage and enforces 90%. A
+non-blocking `compat` job runs the suite against the newest Home Assistant test
+harness and its pre-releases, and a weekly `Canary` run opens an issue when the
+newest dependencies break something.
 
 The API client lives in `custom_components/wolt/api/` and has no Home Assistant
 dependency apart from its use of `aiohttp`.

@@ -20,6 +20,14 @@ ORDERS_URL = "https://consumer-api.wolt.com/order-xp/web/v1/pages/orders"
 DETAILS_URL = "https://restaurant-api.wolt.com/v2/order_details/by_ids"
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Tag each test with its layer (the directory it lives in) so layers can be selected."""
+    for item in items:
+        layer = Path(item.fspath).relative_to(Path(__file__).parent).parts[0]
+        if layer in {"unit", "integration", "e2e"}:
+            item.add_marker(layer)
+
+
 def load_fixture(name: str) -> dict[str, Any]:
     """Load a JSON fixture by file name."""
     return json.loads((FIXTURES / name).read_text())

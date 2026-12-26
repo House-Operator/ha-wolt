@@ -1,6 +1,8 @@
 version: 2
 updates:
-  # Python test/lint tooling (requirements_test.txt).
+  # Python test/lint tooling (requirements_test.txt). The Home Assistant test
+  # harness pin moves the Home Assistant version under test; its Bluetooth libraries
+  # are derived from that version in CI, so no per-library pins to keep in step.
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
@@ -16,32 +18,15 @@ updates:
     labels:
       - "dependencies"
       - "python:pip"
-    # These pins in requirements_test.txt must track Home Assistant's Bluetooth
-    # manifest (the test harness loads it). A major bump on its own can never
-    # resolve against the pinned Home Assistant, so skip majors; patch/minor still
-    # flow and CI's pip resolution rejects any that conflict.
-    ignore:
-      - dependency-name: "bleak"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "bleak-retry-connector"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "bluetooth-adapters"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "bluetooth-auto-recovery"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "bluetooth-data-tools"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "dbus-fast"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "habluetooth"
-        update-types: ["version-update:semver-major"]
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
 
   # Pinned GitHub Actions SHAs.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/setup-tests"
     schedule:
       interval: "weekly"
       day: "monday"
