@@ -28,7 +28,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-type WoltConfigEntry = ConfigEntry[WoltDataUpdateCoordinator]
+WoltConfigEntry = ConfigEntry["WoltDataUpdateCoordinator"]
 
 
 @dataclass(frozen=True, slots=True)
