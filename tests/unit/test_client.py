@@ -24,7 +24,7 @@ from custom_components.wolt.api import (
     WoltRateLimitedError,
 )
 
-from .conftest import (
+from ..conftest import (
     DETAILS_URL,
     ORDERS_URL,
     PROFILE_URL,
@@ -145,3 +145,88 @@ async def test_invalid_json(client: WoltClient, aioclient_mock: AiohttpClientMoc
     aioclient_mock.get(ORDERS_URL, text="<html>not json</html>")
     with pytest.raises(WoltParseError):
         await client.async_get_orders()
+
+
+@pytest.mark.parametrize("body", [[], "text", 5])
+async def test_non_object_bodies_are_parse_errors(
+    client: WoltClient, aioclient_mock: AiohttpClientMocker, body: object
+) -> None:
+    aioclient_mock.get(PROFILE_URL, json=body)
+    with pytest.raises(WoltParseError, match="JSON object"):
+        await client.async_get_profile()
+
+
+async def test_orders_must_be_a_list(
+    client: WoltClient, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(ORDERS_URL, json={"orders": {"0": {}}})
+    with pytest.raises(WoltParseError):
+        await client.async_get_orders()
+
+
+async def test_empty_order_list(client: WoltClient, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(ORDERS_URL, json={"orders": []})
+    assert await client.async_get_orders() == []
+
+
+@pytest.mark.parametrize(
+    ("expires", "expected"),
+    [(7, 7), (7.9, 7), ("soon", None), (None, None)],
+)
+async def test_order_details_poll_hint(
+    client: WoltClient,
+    aioclient_mock: AiohttpClientMocker,
+    expires: object,
+    expected: int | None,
+) -> None:
+    body = load_fixture("order_details.json")
+    body["expires_in_seconds"] = expires
+    aioclient_mock.get(DETAILS_URL, json=body)
+
+    details = await client.async_get_order_details("6a0000000000000000000001")
+
+    assert details.poll_after_seconds == expected
+
+
+async def test_order_details_missing_list(
+    client: WoltClient, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(DETAILS_URL, json={"expires_in_seconds": 5})
+    with pytest.raises(WoltParseError):
+        await client.async_get_order_details("x")
+
+
+async def test_session_identifiers_are_stable_per_client_and_unique_across_clients(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    session = async_get_clientsession(hass)
+    tokens = Tokens("a", "r", expires_at=4_000_000_000)
+    first = WoltClient(session, TokenManager(WoltAuth(session), tokens))
+    second = WoltClient(session, TokenManager(WoltAuth(session), tokens))
+    aioclient_mock.get(ORDERS_URL, json={"orders": []})
+
+    await first.async_get_orders()
+    await first.async_get_orders()
+    await second.async_get_orders()
+
+    ids = [call[3]["w-wolt-session-id"] for call in aioclient_mock.mock_calls]
+    assert ids[0] == ids[1] != ids[2]
+
+
+async def test_refresh_failure_after_unauthorized_is_reported(
+    client: WoltClient, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(PROFILE_URL, status=401)
+    aioclient_mock.post(REFRESH_URL, status=401)
+
+    with pytest.raises(WoltAuthError):
+        await client.async_get_profile()
+    assert len([c for c in aioclient_mock.mock_calls if c[0] == "GET"]) == 1
+
+
+async def test_empty_response_is_a_parse_error(
+    client: WoltClient, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(PROFILE_URL, status=204)
+    with pytest.raises(WoltParseError, match="JSON object"):
+        await client.async_get_profile()

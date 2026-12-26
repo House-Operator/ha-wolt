@@ -1,6 +1,22 @@
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "unit: API client, models, auth and static metadata (tests/unit)",
+    "integration: config/options flows and entities inside a real Home Assistant (tests/integration)",
+    "e2e: whole user journeys against a stateful fake of Wolt (tests/e2e)",
+]
+
+[tool.coverage.run]
+source = ["custom_components/wolt"]
+branch = true
+relative_files = true
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true
 
 [tool.ruff]
 target-version = "py312"
@@ -8,3 +24,12 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC", "RUF", "PT"]
+
+# Type-check the Home Assistant independent client library. The platform modules
+# are not checked: Home Assistant's own typing for cached entity properties and
+# for voluptuous/probatio schemas does not agree with pyright (they use mypy with a
+# plugin), so they would only produce noise.
+[tool.pyright]
+include = ["custom_components/wolt/api"]
+pythonVersion = "3.14"
+typeCheckingMode = "standard"
