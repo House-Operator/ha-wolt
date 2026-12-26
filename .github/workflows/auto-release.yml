@@ -1,0 +1,118 @@
+name: Auto release
+
+# Release on merge. Every change reaches main as a squash-merged PR whose commit
+# subject is the PR title, so the Conventional Commit type decides the version
+# (see .github/scripts/next_version.py and the README): feat = minor, fix/perf/
+# revert/security = patch, breaking (`!`) = major (minor while below 1.0), and
+# ci/chore/docs/test/deps = no release. Nothing is committed back to main (it is
+# PR-only and signed): the version of record is the git tag, and the release zip
+# is built with that version written into manifest.json.
+#
+# GITHUB_TOKEN only. Tags and releases created with it do not trigger other
+# workflows, so nothing downstream listens for them; the zip is published by this
+# workflow itself. The first release is the version manifest.json already declares.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only print the version that would be released
+        type: boolean
+        default: false
+
+# One release at a time. A newer push queues behind a running release; commits
+# are always counted from the last tag, so a superseded run loses nothing.
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  INITIAL_VERSION: "0.1.0" # used only until the first tag exists
+
+jobs:
+  version:
+    name: Compute version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      current: ${{ steps.next.outputs.current }}
+      next: ${{ steps.next.outputs.next }}
+      bump: ${{ steps.next.outputs.bump }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the whole history and every tag
+          persist-credentials: false
+      - name: Compute the next version from the merged PR titles
+        id: next
+        run: python3 .github/scripts/next_version.py --initial "$INITIAL_VERSION"
+      - name: Summary
+        env:
+          CURRENT: ${{ steps.next.outputs.current }}
+          NEXT: ${{ steps.next.outputs.next }}
+          BUMP: ${{ steps.next.outputs.bump }}
+        run: |
+          if [ -n "$NEXT" ]; then
+            echo "Next release: **v$NEXT** (${CURRENT:+was v$CURRENT, }$BUMP)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Nothing to release since v$CURRENT: no feat/fix/perf/revert/security PR merged." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  publish:
+    name: Publish release
+    needs: version
+    if: >-
+      needs.version.outputs.next != '' && github.ref == 'refs/heads/main' &&
+      !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the tag and the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the integration zip with the release version
+        env:
+          VERSION: ${{ needs.version.outputs.next }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import zipfile
+
+          version = os.environ["VERSION"]
+          component = next(pathlib.Path("custom_components").iterdir())
+          domain = component.name
+          out = pathlib.Path(f"{domain}.zip")
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+              for path in sorted(p for p in component.rglob("*") if p.is_file()):
+                  if "__pycache__" in path.parts:
+                      continue
+                  name = path.relative_to(component).as_posix()
+                  if name == "manifest.json":
+                      manifest = json.loads(path.read_text())
+                      manifest["version"] = version
+                      archive.writestr(name, json.dumps(manifest, indent=2) + "\n")
+                  else:
+                      archive.write(path, name)
+          print(f"built {out} for v{version}")
+          PY
+          unzip -p wolt.zip manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])'
+      - name: Create the tag and the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.next }}
+        run: |
+          gh release create "v$VERSION" wolt.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION" \
+            --generate-notes
