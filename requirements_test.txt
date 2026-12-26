@@ -1,12 +1,8 @@
-pytest-homeassistant-custom-component
-pytest-cov
-ruff
-# Pins required by the Home Assistant Bluetooth component, which the test
-# harness loads. Keep in sync with homeassistant/components/bluetooth/manifest.json.
-bleak==3.1.0
-bleak-retry-connector==4.7.1
-bluetooth-adapters==2.4.0
-bluetooth-auto-recovery==1.7.2
-bluetooth-data-tools==1.29.24
-dbus-fast==5.2.0
-habluetooth==7.1.2
+# Test and lint tooling, pinned so Dependabot can bump each one individually.
+# Bumping the Home Assistant test harness moves the Home Assistant version under
+# test. The Bluetooth libraries it needs are derived from that Home Assistant
+# version at install time (see .github/scripts/ha_bluetooth_requirements.py).
+pytest-homeassistant-custom-component==0.13.375
+pytest-cov==7.1.0
+ruff==0.17.8
+pyright==1.1.414

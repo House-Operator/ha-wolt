@@ -1,0 +1,77 @@
+name: Canary
+
+# Weekly run of lint, types and the whole test ladder against the newest published
+# Home Assistant test harness and tooling (no pins), which is what the next
+# Dependabot bumps will bring. It is never a required check: when it breaks it opens
+# (or updates) one issue; when it passes again it closes that issue. GITHUB_TOKEN
+# only, no secrets.
+
+on:
+  schedule:
+    - cron: "43 4 * * 3" # Wed 04:43 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  canary:
+    name: Newest dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    env:
+      ISSUE_TITLE: "canary: dependency upgrade breaks tests"
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-tests
+        with:
+          channel: latest
+      - name: Lint, types and tests
+        id: suite
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          {
+            ruff check .
+            ruff format --check .
+            pyright
+            pytest --cov --cov-fail-under=90
+          } 2>&1 | tee "$RUNNER_TEMP/canary.log"
+      - name: Report
+        env:
+          OUTCOME: ${{ steps.suite.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          existing=$(gh issue list --state open --search "in:title \"$ISSUE_TITLE\"" \
+            --json number,title --jq "[.[] | select(.title == \"$ISSUE_TITLE\")][0].number // empty")
+          if [ "$OUTCOME" = "success" ]; then
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --comment "The newest dependencies pass again: $RUN_URL"
+            fi
+            exit 0
+          fi
+          {
+            echo "The weekly canary run against the newest dependencies failed: $RUN_URL"
+            echo
+            echo "Dependabot will propose these upgrades; fix the incompatibility before they reach \`main\`."
+            echo
+            echo '```'
+            tail -n 60 "$RUNNER_TEMP/canary.log"
+            echo '```'
+          } > "$RUNNER_TEMP/body.md"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh issue create --title "$ISSUE_TITLE" --body-file "$RUNNER_TEMP/body.md"
+          fi
+          exit 1

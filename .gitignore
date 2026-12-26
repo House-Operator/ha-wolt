@@ -10,3 +10,6 @@ __pycache__/
 # Raw captures of Wolt traffic contain tokens, addresses and order history.
 *.har
 tests/data/
+.coverage.*
+coverage.xml
+coverage-data/
